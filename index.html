@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Intelligent Retail Inventory, Billing &amp; Sales Analytics System</title>
+<meta name="claude:search" content="A simple shop inventory and billing page. Add products, restock and sell them, and see bills, low stock and total revenue. Plain layout with forms and tables.">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f8;--card:#fff;--text:#172036;--line:#d9e0ee;--main:#3540c8;--on:#fff;--head:#1d2466;--warn:#ffc53d;--ok:#c9f2dc;--bad:#ffd5d5;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1224;--card:#181e38;--text:#e8ecfa;--line:#303961;--main:#98a2ff;--on:#10142e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1224;--card:#181e38;--text:#e8ecfa;--line:#303961;--main:#98a2ff;--on:#10142e;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:500 15px Manrope,system-ui,sans-serif}
+header{background:var(--head);color:#fff;padding:24px 16px 56px}
+header div,main{max-width:960px;margin:auto}
+h1{margin:0;font-size:1.9rem;font-weight:800}
+main{padding:0 16px 24px}
+.stats,.forms{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.stats{margin-top:-36px}
+.stats div,section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.stats div{border-top:5px solid var(--warn)}
+.stats b{display:block;font-size:1.7rem;font-weight:800}
+section{margin-top:14px;overflow-x:auto}
+h2{font-size:1.05rem;margin:0 0 12px}
+input,select,button{font:inherit;width:100%;padding:11px;margin-bottom:8px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text)}
+button{background:var(--main);border-color:var(--main);color:var(--on);font-weight:800;cursor:pointer}
+button:hover{filter:brightness(1.1)}
+:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+.tag{padding:3px 9px;border-radius:20px;white-space:nowrap;color:#172036;background:var(--ok)}
+.low{background:var(--warn)}.out{background:var(--bad)}
+#msg{font-weight:800;min-height:1.4em;margin:14px 0 0}
+#bill{white-space:pre-line;font:700 14px ui-monospace,monospace;border:2px dashed var(--main);border-radius:9px;padding:12px}
+#bill:empty{display:none}
+</style>
+</head>
+<body>
+<header><div><h1>Intelligent Retail Inventory, Billing &amp; Sales Analytics System</h1>Stock, sales and bills in one place</div></header>
+<main>
+<div class="stats"><div>Products<b id="count">0</b></div><div>Total revenue<b id="revenue"></b></div><div>Low or out of stock<b id="low">0</b></div></div>
+<p id="msg" role="status"></p>
+<section><h2>Load old data</h2>
+<label>shop_products.csv<input type="file" accept=".csv" onchange="load(this, 'products')"></label><p id="st-products">Not loaded yet</p>
+<label>shop_sales.csv<input type="file" accept=".csv" onchange="load(this, 'sales')"></label><p id="st-sales">Not loaded yet</p></section>
+<div class="forms">
+
+<section><h2>Add product</h2>
+<input id="pid" placeholder="ID"><input id="name" placeholder="Name">
+<select id="type" aria-label="Type"><option>standard</option><option>physical</option><option>digital</option></select>
+<input id="price" type="number" placeholder="Price"><input id="stock" type="number" placeholder="Stock">
+<button onclick="addProduct()">Add product</button></section>
+
+<section><h2>Sell or restock</h2>
+<input id="sid" placeholder="ID"><input id="qty" type="number" placeholder="Quantity">
+<button onclick="sell()">Sell</button><button onclick="restock()">Add stock</button><div id="bill"></div></section>
+</div>
+
+<section><h2>Products</h2><table id="products"></table></section>
+<section><h2>Last 5 sales</h2><table id="sales"></table></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+// lists that hold the data
+let products = [], sales = [];
+// load saved data from this browser
+try {
+  const saved = JSON.parse(localStorage.getItem("shop"));
+  if (saved) { products = saved.products; sales = saved.sales; }
+} catch (e) {}
+
+// read the value of an input box
+const val = id => document.getElementById(id).value.trim();
+// show a message at the top
+function say(text) { document.getElementById("msg").textContent = text; }
+// find one product by its ID
+const find = id => products.find(p => p.id === id);
+
+function addProduct() {
+  const id = val("pid"), name = val("name"), type = val("type");
+  const price = Number(val("price")), stock = Number(val("stock"));
+  if (!id || !name) return say("Enter ID and name");
+  if (find(id)) return say("ID already exists");
+  if (price <= 0 || val("stock") === "" || stock < 0 || !Number.isInteger(stock)) return say("Wrong price or stock");
+  products.push({ id, name, type, price, stock });
+  save("Product added");
+}
+
+function sell() {
+  const p = find(val("sid")), qty = Number(val("qty"));
+  if (!p) return say("Product not found");
+  if (qty <= 0 || !Number.isInteger(qty) || qty > p.stock) return say("Wrong quantity or not enough stock");
+  let total = p.price * qty;
+  if (p.type === "physical") total += 20 * qty;  // add 20 per item
+  if (p.type === "digital") total *= 0.9;        // 10% off
+  p.stock -= qty;
+  sales.push({ name: p.name, qty, total });
+  // show a small receipt
+  document.getElementById("bill").textContent = `${p.name}\n${qty} x ₹${p.price}\nTotal: ₹${total.toFixed(2)}`;
+  save("Bill: ₹" + total.toFixed(2));
+}
+
+function restock() {
+  const p = find(val("sid")), qty = Number(val("qty"));
+  if (!p) return say("Product not found");
+  if (qty <= 0 || !Number.isInteger(qty)) return say("Wrong quantity");
+  p.stock += qty;
+  save("Stock added");
+}
+
+// draw a table, using textContent so typed text stays plain text
+function draw(id, heads, rows) {
+  const table = document.getElementById(id);
+  table.textContent = "";
+  [heads, ...rows].forEach((row, i) => {
+    const tr = table.insertRow();
+    row.forEach(value => {
+      const cell = document.createElement(i ? "td" : "th");
+      cell.textContent = value;
+      tr.appendChild(cell);
+    });
+  });
+}
+
+// read a CSV file made by the notebook; it replaces that list on the page
+function load(input, kind) {
+  const file = input.files[0];
+  input.value = "";
+  if (!file) return;
+  Papa.parse(file, { header: true, skipEmptyLines: true, complete: result => {
+    const needed = kind === "products" ? "stock" : "total";
+    if (!result.meta.fields.includes(needed)) return say("Wrong file for " + kind);
+    if (kind === "products") {
+      products = result.data.map(r => ({ id: r.id, name: r.name, type: r.type, price: Number(r.price), stock: Number(r.stock) }));
+    } else {
+      sales = result.data.map(r => ({ name: r.name, qty: Number(r.quantity), total: Number(r.total) }));
+    }
+    document.getElementById("st-" + kind).textContent = "✅ " + file.name + " loaded (" + result.data.length + " rows)";
+    save("Loaded " + result.data.length + " " + kind);
+  } });
+}
+
+function show() {
+  draw("products", ["ID", "Name", "Type", "Price", "Stock", "Status"],
+    products.map(p => [p.id, p.name, p.type, p.price, p.stock,
+      p.stock === 0 ? "Out of stock" : p.stock <= 5 ? "Low stock" : "In stock"]));
+  draw("sales", ["Name", "Quantity", "Total"],
+    sales.slice(-5).map(s => [s.name, s.qty, s.total.toFixed(2)]));
+  const revenue = sales.reduce((sum, s) => sum + s.total, 0);
+  document.getElementById("revenue").textContent = "₹" + revenue.toFixed(2);
+  document.getElementById("count").textContent = products.length;
+  document.getElementById("low").textContent = products.filter(p => p.stock <= 5).length;
+  // colour the status column
+  products.forEach((p, i) => {
+    const cell = document.getElementById("products").rows[i + 1].cells[5];
+    const tag = document.createElement("span");
+    tag.className = "tag " + (p.stock === 0 ? "out" : p.stock <= 5 ? "low" : "");
+    tag.textContent = cell.textContent;
+    cell.replaceChildren(tag);
+  });
+}
+
+function save(message) {
+  try { localStorage.setItem("shop", JSON.stringify({ products, sales })); } catch (e) {}
+  show();
+  say(message);
+}
+
+show();
+</script>
+</body>
+</html>
